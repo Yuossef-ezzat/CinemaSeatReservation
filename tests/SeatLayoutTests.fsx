@@ -1,5 +1,5 @@
-#load "Types.fs"
-#load "SeatLayout.fs"
+#load "../src/Domain/Types.fs"
+#load "../src/Application/Services/Implementations/SeatLayout.fs"
 
 open Types
 open SeatLayout
@@ -21,3 +21,4 @@ assert (cinema.[firstShowtime].[0, 0] = Reserved)
 assert (cinema.[secondShowtime].[0, 0] = Available)
 
 printfn "SeatLayout checks passed."
+
