@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net9.0-windows</TargetFramework>
@@ -7,9 +7,26 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="Types.fs" />
-    <Compile Include="SeatLayout.fs" />
-    <Compile Include="MainForm.fs" />
-    <Compile Include="Program.fs" />
+    <Compile Include="src/Domain/Types.fs" />
+    <Compile Include="src/Domain/Enums/SeatStatus.fs" />
+    <Compile Include="src/Domain/Entities/Booking.fs" />
+    <Compile Include="src/Domain/Entities/BookingSeat.fs" />
+    <Compile Include="src/Domain/Entities/Customer.fs" />
+    <Compile Include="src/Domain/Entities/Movie.fs" />
+    <Compile Include="src/Domain/Entities/Seat.fs" />
+    <Compile Include="src/Domain/Entities/Showtime.fs" />
+    <Compile Include="src/Domain/Entities/ShowtimeSeat.fs" />
+    <Compile Include="src/Domain/Entities/Ticket.fs" />
+    <Compile Include="src/Application/DTOs/BookingRequest.fs" />
+    <Compile Include="src/Application/DTOs/BookingResponse.fs" />
+    <Compile Include="src/Repositories/Interfaces/ITicketRepository.fs" />
+    <Compile Include="src/Repositories/Implementations/TicketRepository.fs" />
+    <Compile Include="src/Application/Services/Interfaces/ITicketService.fs" />
+    <Compile Include="src/Application/Services/Implementations/TicketService.fs" />
+    <Compile Include="src/Application/Services/Implementations/SeatLayout.fs" />
+    <Compile Include="src/Presentation/Forms/MainForm.fs" />
+    <Compile Include="src/Program.fs" />
   </ItemGroup>
 </Project>
+
+

@@ -1,0 +1,3 @@
+TicketId,BookingId,ShowtimeId,CustomerId,SeatId,IssuedAt
+T-8f42c1,100,S001,1,,2026-12-01T16:22:10
+T-a73d91,101,S002,2,,2026-12-01T16:30:00

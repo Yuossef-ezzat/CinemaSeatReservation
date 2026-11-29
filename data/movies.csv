@@ -1,0 +1,9 @@
+MovieId,Title,DurationMinutes,Description,Genre,Rating
+M001,Inception,148,Dream within a dream,Sci-Fi,8.8
+M002,Inside Out 2,96,Emotional journey,Animation,7.6
+M003,Interstellar,169,Space exploration,Sci-Fi,8.7
+M004,The Dark Knight,152,Batman faces the Joker,Action,9.0
+M005,Parasite,132,Two families and a dark secret,Thriller,8.5
+M006,Spider-Man: Across the Spider-Verse,140,Miles Morales meets the multiverse,Animation,8.4
+M007,Dune: Part Two,166,Paul Atreides seeks revenge on Arrakis,Sci-Fi,8.5
+M008,The Super Mario Bros. Movie,92,Mario saves the Mushroom Kingdom,Animation,7.0
