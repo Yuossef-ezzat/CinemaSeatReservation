@@ -20,7 +20,7 @@ type TicketService(ticketRepository: ITicketRepository) =
                 Error "A seat can only appear once in a booking."
             else
                 let existingSeatIds =
-                    ticketRepository.GetTicketsByBookingId booking.Id
+                    ticketRepository.GetByBookingId booking.Id
                     |> List.map (fun ticket -> ticket.SeatId)
                     |> Set.ofList
 

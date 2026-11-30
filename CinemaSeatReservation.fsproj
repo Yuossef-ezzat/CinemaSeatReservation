@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <Compile Include="src/Domain/Types.fs" />
+    <Compile Include="src/Infrastructure/Storage/Storage.fs" />
     <Compile Include="src/Domain/Enums/SeatStatus.fs" />
     <Compile Include="src/Domain/Entities/Booking.fs" />
     <Compile Include="src/Domain/Entities/BookingSeat.fs" />
@@ -17,6 +18,7 @@
     <Compile Include="src/Domain/Entities/Showtime.fs" />
     <Compile Include="src/Domain/Entities/ShowtimeSeat.fs" />
     <Compile Include="src/Domain/Entities/Ticket.fs" />
+    <Compile Include="src/Infrastructure/Storage/CsvTicketStorage.fs" />
     <Compile Include="src/Application/DTOs/BookingRequest.fs" />
     <Compile Include="src/Application/DTOs/BookingResponse.fs" />
     <Compile Include="src/Repositories/Interfaces/ITicketRepository.fs" />
@@ -28,5 +30,3 @@
     <Compile Include="src/Program.fs" />
   </ItemGroup>
 </Project>
-
-

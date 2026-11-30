@@ -3,16 +3,26 @@ namespace CinemaSeatReservation.Repositories.Implementations
 open System
 open CinemaSeatReservation.Domain.Entities
 open CinemaSeatReservation.Repositories.Interfaces
+open CinemaSeatReservation.Infrastructure.Storage
 
-/// Simple in-memory ticket store. Replace with persistent storage when needed.
-type TicketRepository() =
-    let tickets = ResizeArray<Ticket>()
+/// Ticket store backed by a CSV file: tickets are loaded on start and appended on every Create.
+type TicketRepository(filePath: string) =
+    let tickets = ResizeArray<Ticket>(CsvTicketStorage.loadTickets filePath)
+
+    let rec newTicketId () =
+        let id = "T-" + Guid.NewGuid().ToString("N").Substring(0, 8)
+        if tickets |> Seq.exists (fun ticket -> ticket.TicketId = id) then newTicketId () else id
+
+    new() = TicketRepository(CsvTicketStorage.DefaultPath)
 
     interface ITicketRepository with
         member _.Create(ticket) =
-            let saved = { ticket with TicketId = "T-" + Guid.NewGuid().ToString("N") }
-            tickets.Add(saved)
-            saved
+            let saved = { ticket with TicketId = newTicketId () }
+            match CsvTicketStorage.saveTicket filePath saved with
+            | Ok () ->
+                tickets.Add(saved)
+                saved
+            | Error message -> failwith message
 
         member _.GetById(id) =
             tickets |> Seq.tryFind (fun ticket -> ticket.TicketId = id)
