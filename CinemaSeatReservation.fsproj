@@ -26,6 +26,7 @@
     <Compile Include="src/Application/Services/Interfaces/ITicketService.fs" />
     <Compile Include="src/Application/Services/Implementations/TicketService.fs" />
     <Compile Include="src/Application/Services/Implementations/SeatLayout.fs" />
+    <Compile Include="src/Presentation/Components/SeatGridView.fs" />
     <Compile Include="src/Presentation/Forms/MainForm.fs" />
     <Compile Include="src/Program.fs" />
   </ItemGroup>
