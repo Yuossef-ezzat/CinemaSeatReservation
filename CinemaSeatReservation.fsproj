@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+   
     <Compile Include="src/Domain/Types.fs" />
     <Compile Include="src/Infrastructure/Storage/Storage.fs" />
     <Compile Include="src/Domain/Enums/SeatStatus.fs" />
@@ -18,14 +19,29 @@
     <Compile Include="src/Domain/Entities/Showtime.fs" />
     <Compile Include="src/Domain/Entities/ShowtimeSeat.fs" />
     <Compile Include="src/Domain/Entities/Ticket.fs" />
+
     <Compile Include="src/Infrastructure/Storage/CsvTicketStorage.fs" />
+    <Compile Include="src/Infrastructure/Storage/CsvBookingStorage.fs" />
+    <Compile Include="src/Infrastructure/Storage/CsvShowtimeSeatStorage.fs" />
+
     <Compile Include="src/Application/DTOs/BookingRequest.fs" />
     <Compile Include="src/Application/DTOs/BookingResponse.fs" />
+
     <Compile Include="src/Repositories/Interfaces/ITicketRepository.fs" />
+    <Compile Include="src/Repositories/Interfaces/IBookingRepository.fs" />
+    <Compile Include="src/Repositories/Interfaces/IShowtimeSeatRepository.fs" />
+
     <Compile Include="src/Repositories/Implementations/TicketRepository.fs" />
+    <Compile Include="src/Repositories/Implementations/BookingRepository.fs" />
+    <Compile Include="src/Repositories/Implementations/ShowtimeSeatRepository.fs" />
+
     <Compile Include="src/Application/Services/Interfaces/ITicketService.fs" />
+    <Compile Include="src/Application/Services/Interfaces/IBookingService.fs" />
+
     <Compile Include="src/Application/Services/Implementations/TicketService.fs" />
+    <Compile Include="src/Application/Services/Implementations/BookingService.fs" />
     <Compile Include="src/Application/Services/Implementations/SeatLayout.fs" />
+
     <Compile Include="src/Presentation/Forms/MainForm.fs" />
     <Compile Include="src/Program.fs" />
   </ItemGroup>
