@@ -8,6 +8,9 @@
 
   <ItemGroup>
     <Compile Include="src/Domain/Types.fs" />
+    <Compile Include="src/Application/Services/Implementations/SeatLayout.fs" />
+    <Compile Include="src/Application/Services/Implementations/Booking.fs" />
+    <Compile Include="src/Application/Services/Implementations/TicketFactory.fs" />
     <Compile Include="src/Infrastructure/Storage/Storage.fs" />
     <Compile Include="src/Domain/Enums/SeatStatus.fs" />
     <Compile Include="src/Domain/Entities/Booking.fs" />
@@ -25,7 +28,9 @@
     <Compile Include="src/Repositories/Implementations/TicketRepository.fs" />
     <Compile Include="src/Application/Services/Interfaces/ITicketService.fs" />
     <Compile Include="src/Application/Services/Implementations/TicketService.fs" />
-    <Compile Include="src/Application/Services/Implementations/SeatLayout.fs" />
+    <Compile Include="src/Presentation/Components/SeatGridView.fs" />
+    <Compile Include="src/Presentation/Components/BookingPanel.fs" />
+    <Compile Include="src/Presentation/Forms/TicketDialog.fs" />
     <Compile Include="src/Presentation/Forms/MainForm.fs" />
     <Compile Include="src/Program.fs" />
   </ItemGroup>

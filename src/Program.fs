@@ -9,5 +9,5 @@ module Program =
     let main _argv =
         Application.EnableVisualStyles()
         Application.SetCompatibleTextRenderingDefault(false)
-        Application.Run(new MainForm())
+        Application.Run(MainForm.buildMainForm ())
         0
