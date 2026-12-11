@@ -11,7 +11,9 @@ type BookingPanel() as this =
     inherit Panel()
 
     let bookRequestedEvent = Event<BookingRequest>()
+    let bookSeatsRequestedEvent = Event<MultiSeatBookingRequest>()
     let showtimeChangedEvent = Event<string>()
+    let mutable selectedSeats : (int * int) list = []
 
     let titleLabel =
         new Label(
@@ -88,7 +90,7 @@ type BookingPanel() as this =
 
     let bookButton =
         new Button(
-            Text = "Book Seat",
+            Text = "Book Selected Seats",
             Location = Point(18, 252),
             Size = Size(244, 38),
             BackColor = Color.FromArgb(13, 110, 253),
@@ -139,11 +141,16 @@ type BookingPanel() as this =
                         showMessage "Customer name cannot be empty." true
                     else
                         showMessage "" false
-                        bookRequestedEvent.Trigger
+                        let baseRequest =
                             { Showtime = selectedShowtime
                               Row = row1Based - 1
                               Col = col1Based - 1
                               CustomerName = customerName }
+                        let requests =
+                            if List.isEmpty selectedSeats then [ baseRequest ]
+                            else selectedSeats |> List.map (fun (row,col) -> { baseRequest with Row = row; Col = col })
+                        bookSeatsRequestedEvent.Trigger requests
+                        if requests.Length = 1 then bookRequestedEvent.Trigger requests.Head
 
     do
         this.BackColor <- Color.FromArgb(248, 249, 250)
@@ -183,6 +190,9 @@ type BookingPanel() as this =
     [<CLIEvent>]
     member _.BookRequested : IEvent<BookingRequest> = bookRequestedEvent.Publish
 
+    [<CLIEvent>]
+    member _.BookSeatsRequested : IEvent<MultiSeatBookingRequest> = bookSeatsRequestedEvent.Publish
+
     /// Raised when the user selects a different showtime.
     [<CLIEvent>]
     member _.ShowtimeChanged : IEvent<string> = showtimeChangedEvent.Publish
@@ -193,6 +203,7 @@ type BookingPanel() as this =
 
     /// Clears the row, column, and customer name inputs after a successful booking.
     member _.ClearInputs() : unit =
+        selectedSeats <- []
         rowTextBox.Text <- ""
         colTextBox.Text <- ""
         nameTextBox.Text <- ""
@@ -202,3 +213,13 @@ type BookingPanel() as this =
         if row >= 0 && row < SeatLayout.Rows && col >= 0 && col < SeatLayout.Cols then
             rowTextBox.Text <- string (row + 1)
             colTextBox.Text <- string (col + 1)
+
+    member _.SetSeats(seats: (int * int) list) : unit =
+        selectedSeats <- seats |> List.distinct
+        match List.tryLast selectedSeats with
+        | Some (row, col) ->
+            rowTextBox.Text <- string (row + 1)
+            colTextBox.Text <- string (col + 1)
+        | None ->
+            rowTextBox.Text <- ""
+            colTextBox.Text <- ""

@@ -13,6 +13,7 @@ type SeatGrid = SeatStatus[,]
 /// Details for a successfully booked seat.
 type Ticket =
     { TicketId: string
+      BookingId: string
       Showtime: string
       Row: int
       Col: int
@@ -25,6 +26,9 @@ type BookingRequest =
       Row: int
       Col: int
       CustomerName: string }
+
+/// One UI submission containing every seat requested for the same customer and showtime.
+type MultiSeatBookingRequest = BookingRequest list
 
 type BookingError =
     | InvalidSeat

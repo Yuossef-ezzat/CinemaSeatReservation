@@ -22,11 +22,22 @@ let createTicket
     (customerName: string)
     : Ticket =
     { TicketId = generateTicketId existingIds
+      BookingId = ""
       Showtime = showtime
       Row = row
       Col = col
       CustomerName = customerName.Trim()
       BookedAt = DateTime.Now }
+
+let createTicketForBooking
+    (bookingId: string)
+    (existingIds: Set<string>)
+    (showtime: string)
+    (row: int)
+    (col: int)
+    (customerName: string)
+    : Ticket =
+    { createTicket existingIds showtime row col customerName with BookingId = bookingId }
 
 /// Formats a Ticket as a multi-line human-readable receipt.
 let formatTicket (ticket: Ticket) : string =
@@ -39,6 +50,7 @@ let formatTicket (ticket: Ticket) : string =
           "        CINEMA TICKET RECEIPT"
           "========================================"
           $"Ticket ID : {ticket.TicketId}"
+          (if String.IsNullOrWhiteSpace ticket.BookingId then "" else $"Booking ID: {ticket.BookingId}")
           $"Customer  : {ticket.CustomerName}"
           $"Showtime  : {ticket.Showtime}"
           $"Seat      : {seat} (Row {ticket.Row + 1}, Col {ticket.Col + 1})"

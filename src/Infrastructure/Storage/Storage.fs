@@ -8,7 +8,8 @@ open Types
 
 let DefaultPath = Path.Combine(AppContext.BaseDirectory, "tickets.csv")
 
-let private header = "TicketId,Showtime,Row,Col,CustomerName,BookedAt"
+let private header = "TicketId,BookingId,Showtime,Row,Col,CustomerName,BookedAt"
+let private legacyHeader = "TicketId,Showtime,Row,Col,CustomerName,BookedAt"
 
 // CSV field: wrap in quotes if it has a comma/quote, and double any quote inside
 let private escape (s: string) =
@@ -18,6 +19,7 @@ let private escape (s: string) =
 
 let private toLine (t: Ticket) =
     [ t.TicketId
+      t.BookingId
       t.Showtime
       string t.Row
       string t.Col
@@ -53,29 +55,58 @@ let private splitLine (line: string) : string list =
 
 let private parseLine (line: string) : Ticket option =
     match splitLine line with
-    | [ id; showtime; row; col; name; bookedAt ] ->
+    | ([ id; _; _; _; _; _; _ ] as fields)
+    | ([ id; _; _; _; _; _ ] as fields) ->
+        let bookingId, showtime, row, col, name, bookedAt =
+            match fields with
+            | [ id; bookingId; showtime; row; col; name; bookedAt ] -> bookingId, showtime, row, col, name, bookedAt
+            | [ id; showtime; row; col; name; bookedAt ] -> "", showtime, row, col, name, bookedAt
+            | _ -> failwith "Unreachable CSV row"
         match Int32.TryParse row, Int32.TryParse col,
               DateTime.TryParse(bookedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) with
         | (true, r), (true, c), (true, d) ->
-            Some { TicketId = id; Showtime = showtime; Row = r; Col = c; CustomerName = name; BookedAt = d }
+            Some { TicketId = id; BookingId = bookingId; Showtime = showtime; Row = r; Col = c; CustomerName = name; BookedAt = d }
         | _ -> None
     | _ -> None
 
-let saveTicket (path: string) (ticket: Ticket) : Result<unit, string> =
+let saveTickets (path: string) (tickets: Ticket list) : Result<unit, string> =
     try
-        let needsHeader = not (File.Exists path) || FileInfo(path).Length = 0L
-        let text = (if needsHeader then header + Environment.NewLine else "") + toLine ticket + Environment.NewLine
-        File.AppendAllText(path, text, UTF8Encoding(true))
+        if not (List.isEmpty tickets) then
+            let needsHeader = not (File.Exists path) || FileInfo(path).Length = 0L
+            let legacyFile =
+                not needsHeader
+                && (File.ReadLines path |> Seq.tryHead = Some legacyHeader)
+            if legacyFile then
+                let oldLines =
+                    File.ReadAllLines(path)
+                    |> Array.filter (fun line -> not (String.IsNullOrWhiteSpace line) && line <> legacyHeader)
+                    |> Array.map (fun line ->
+                        match parseLine line with
+                        | Some oldTicket -> toLine oldTicket
+                        | None -> line)
+                    |> List.ofArray
+                let allLines =
+                    header :: (oldLines @ (tickets |> List.map toLine))
+                File.WriteAllLines(path, allLines, UTF8Encoding(true))
+            else
+                let text =
+                    (if needsHeader then header + Environment.NewLine else "")
+                    + (tickets |> List.map toLine |> String.concat Environment.NewLine)
+                    + Environment.NewLine
+                File.AppendAllText(path, text, UTF8Encoding(true))
         Ok ()
     with ex ->
         Error $"فشل حفظ التذكرة في الملف '{path}' — {ex.Message}"
+
+let saveTicket (path: string) (ticket: Ticket) : Result<unit, string> =
+    saveTickets path [ ticket ]
 
 let loadTickets (path: string) : Ticket list =
     try
         if not (File.Exists path) then []
         else
             File.ReadAllLines(path, Encoding.UTF8)
-            |> Array.filter (fun l -> not (String.IsNullOrWhiteSpace l) && l <> header)
+            |> Array.filter (fun l -> not (String.IsNullOrWhiteSpace l) && l <> header && l <> legacyHeader)
             |> Array.choose parseLine
             |> List.ofArray
     with _ -> []

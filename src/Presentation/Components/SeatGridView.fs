@@ -19,7 +19,7 @@ type SeatGridView(rows: int, cols: int) as this =
     let seatClickedEvent = Event<int * int>()
     let seatButtons : Button[,] = Array2D.zeroCreate rows cols
     let mutable lastGrid : SeatGrid option = None
-    let mutable selectedSeat : (int * int) option = None
+    let mutable selectedSeats : Set<int * int> = Set.empty
 
     let buttonWidth = 44
     let buttonHeight = 36
@@ -33,7 +33,7 @@ type SeatGridView(rows: int, cols: int) as this =
 
     let updateButtonAppearance (r: int) (c: int) =
         let btn = seatButtons.[r, c]
-        let isSelected = selectedSeat = Some (r, c)
+        let isSelected = Set.contains (r, c) selectedSeats
         let status =
             match lastGrid with
             | Some grid when r < Array2D.length1 grid && c < Array2D.length2 grid -> grid.[r, c]
@@ -164,22 +164,22 @@ type SeatGridView(rows: int, cols: int) as this =
     /// Updates button colors to match the supplied SeatGrid without recreating controls.
     member _.Refresh(grid: SeatGrid) : unit =
         lastGrid <- Some grid
-        match selectedSeat with
-        | Some (r, c) when r >= 0 && r < Array2D.length1 grid && c >= 0 && c < Array2D.length2 grid ->
-            if grid.[r, c] = Reserved then
-                selectedSeat <- None
-        | _ -> ()
+        selectedSeats <- selectedSeats |> Set.filter (fun (r,c) -> r < Array2D.length1 grid && c < Array2D.length2 grid && grid.[r,c] = Available)
         repaintAll ()
 
     /// Highlights a zero-based seat in yellow as the currently selected seat.
     member _.SelectSeat(row: int, col: int) : unit =
         if row >= 0 && row < rows && col >= 0 && col < cols then
-            selectedSeat <- Some (row, col)
+            selectedSeats <- Set.singleton (row, col)
             repaintAll ()
+
+    member _.SelectSeats(seats: (int * int) list) : unit =
+        selectedSeats <- seats |> Set.ofList |> Set.filter (fun (row,col) -> row >= 0 && row < rows && col >= 0 && col < cols)
+        repaintAll ()
 
     /// Clears the highlighted seat selection.
     member _.ClearSelection() : unit =
-        selectedSeat <- None
+        selectedSeats <- Set.empty
         repaintAll ()
 
     /// Raised when the user clicks a seat button, providing zero-based (row, col).
