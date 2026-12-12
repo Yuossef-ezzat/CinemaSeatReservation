@@ -39,3 +39,9 @@ let seatLabel (row: int) (col: int) : string =
 
     let rowLabel = char (int 'A' + row)
     $"{rowLabel}{col + 1}"
+/// Creates one independent seat grid for each showtime ID.
+let createCinemaForShowtimes (showtimeIds: seq<string>) : Map<string, SeatGrid> =
+    showtimeIds
+    |> Seq.distinct
+    |> Seq.map (fun showtimeId -> showtimeId, createGrid ())
+    |> Map.ofSeq
