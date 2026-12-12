@@ -43,6 +43,13 @@ runOnSta (fun () ->
         form.Opacity <- 0.0
         form.Show()
         Application.DoEvents()
+        let headerButtons =
+            form.Controls
+            |> Seq.cast<Control>
+            |> Seq.collect (fun parent -> parent.Controls |> Seq.cast<Control>)
+            |> Seq.choose (function :? Button as button -> Some button.Text | _ -> None)
+            |> Set.ofSeq
+        check "my bookings and my tickets buttons are visible" (Set.contains "MY BOOKINGS" headerButtons && Set.contains "MY TICKETS" headerButtons)
 
         let gridView = form.SeatGrid
         let panel = form.BookingInputPanel
@@ -56,11 +63,12 @@ runOnSta (fun () ->
             |> Seq.cast<Control>
             |> Seq.filter (fun c -> c :? Label)
             |> Seq.cast<Label>
-            |> Seq.find (fun l -> l.Size.Height >= 60)
+            |> Seq.find (fun l -> l.Location.Y >= 500)
 
-        let rowBox = textBoxes.[0]
-        let colBox = textBoxes.[1]
-        let nameBox = textBoxes.[2]
+        let rowBox = textBoxes.[2]
+        let colBox = textBoxes.[3]
+        let nameBox = textBoxes.[0]
+        let emailBox = textBoxes.[1]
 
         // 1) Invalid inputs do not issue a ticket and show red message
         rowBox.Text <- "abc"
@@ -91,7 +99,13 @@ runOnSta (fun () ->
 
         // 3) Valid booking reserves A1, saves CSV, clears inputs, turns A1 red
         nameBox.Text <- "Ali, Jr."
+        emailBox.Text <- "ali@example.com"
         bookBtn.PerformClick()
+        let customerLines = File.ReadAllLines(Path.Combine(tempDir, "customer.csv"))
+        let bookingLines = File.ReadAllLines(Path.Combine(tempDir, "bookings.csv"))
+        check "customer saved with generated ID and email" (customerLines.Length = 2 && customerLines.[1].StartsWith("CUST-") && customerLines.[1].EndsWith(",ali@example.com"))
+        check "booking saved and linked to customer" (bookingLines.Length = 2 && bookingLines.[1].Contains(customerLines.[1].Split(',').[0]))
+        check "ticket saved in the requested CSV" (File.ReadAllLines(csvPath).Length = 2)
         check "valid booking issues 1 ticket" (issuedTickets.Count = 1)
         check "ticket has 0-based row=0, col=0" (issuedTickets.[0].Row = 0 && issuedTickets.[0].Col = 0)
         check "inputs cleared after booking" (rowBox.Text = "" && colBox.Text = "" && nameBox.Text = "")
@@ -104,6 +118,8 @@ runOnSta (fun () ->
         nameBox.Text <- "Second User"
         bookBtn.PerformClick()
         check "double booking rejected" (issuedTickets.Count = 1 && msgLabel.ForeColor.R > msgLabel.ForeColor.G)
+        check "same email does not create another customer" (File.ReadAllLines(Path.Combine(tempDir, "customer.csv")).Length = 2)
+
 
         // 5) Switching showtime shows independent grid (A1 is still green/available in 03:00 PM)
         combo.SelectedIndex <- 1
@@ -116,6 +132,13 @@ runOnSta (fun () ->
         reopened.Opacity <- 0.0
         reopened.Show()
         Application.DoEvents()
+        let headerButtons =
+            form.Controls
+            |> Seq.cast<Control>
+            |> Seq.collect (fun parent -> parent.Controls |> Seq.cast<Control>)
+            |> Seq.choose (function :? Button as button -> Some button.Text | _ -> None)
+            |> Set.ofSeq
+        check "my bookings and my tickets buttons are visible" (Set.contains "MY BOOKINGS" headerButtons && Set.contains "MY TICKETS" headerButtons)
         let reopenedButtons = reopened.SeatGrid.Controls |> Seq.cast<Control> |> Seq.choose (function :? Button as b -> Some b | _ -> None) |> Seq.toList
         let reopenedA1 = reopenedButtons |> List.find (fun b -> b.Text = "A1")
         check "reopened form restores summary Reserved: 1" (reopened.SummaryText.Contains("Reserved: 1"))

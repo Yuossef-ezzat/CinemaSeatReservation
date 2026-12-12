@@ -5,122 +5,155 @@ open System.Drawing
 open System.Windows.Forms
 open Types
 
-/// Displays a modal confirmation dialog with the formatted ticket receipt.
-let show (ticket: Ticket) : unit =
-    use dialog =
-        new Form(
-            Text = "Ticket Confirmation",
-            StartPosition = FormStartPosition.CenterParent,
-            FormBorderStyle = FormBorderStyle.FixedDialog,
-            MaximizeBox = false,
-            MinimizeBox = false,
-            ClientSize = Size(440, 310),
-            BackColor = Color.White
-        )
+let private navy = Color.FromArgb(24, 35, 58)
+let private blue = Color.FromArgb(55, 112, 230)
+let private muted = Color.FromArgb(112, 124, 145)
+let private pale = Color.FromArgb(244, 247, 252)
 
-    let banner =
-        new Label(
-            Text = "Booking Confirmed!",
-            Dock = DockStyle.Top,
-            Height = 44,
-            BackColor = Color.FromArgb(25, 135, 84),
-            ForeColor = Color.White,
-            TextAlign = ContentAlignment.MiddleCenter,
-            Font = new Font("Segoe UI", 12.0f, FontStyle.Bold)
-        )
+let private makeLabel text location size fontSize color bold =
+    new Label(
+        Text = text,
+        Location = location,
+        Size = size,
+        Font = new Font("Segoe UI", fontSize, if bold then FontStyle.Bold else FontStyle.Regular),
+        ForeColor = color,
+        TextAlign = ContentAlignment.MiddleLeft,
+        AutoEllipsis = true
+    )
 
-    let receiptBox =
-        new TextBox(
-            Location = Point(20, 60),
-            Size = Size(400, 185),
-            Multiline = true,
-            ReadOnly = true,
-            ScrollBars = ScrollBars.Vertical,
-            Font = new Font("Consolas", 10.0f),
-            BackColor = Color.FromArgb(248, 249, 250),
+let private createTicketCard (width: int) (ticket: Ticket) =
+    let card =
+        new Panel(
+            Size = Size(width, 154),
+            BackColor = Color.White,
             BorderStyle = BorderStyle.FixedSingle,
-            Text = TicketFactory.formatTicket ticket,
-            TabStop = false
+            Margin = Padding(0, 0, 0, 12)
         )
 
-    let closeButton =
-        new Button(
-            Text = "Close",
-            Location = Point(160, 258),
-            Size = Size(120, 36),
-            DialogResult = DialogResult.OK,
-            BackColor = Color.FromArgb(13, 110, 253),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat,
-            Font = new Font("Segoe UI", 10.0f, FontStyle.Bold),
-            Cursor = Cursors.Hand
+    let accent =
+        new Panel(Location = Point(0, 0), Size = Size(5, 154), BackColor = blue)
+
+    let ticketId =
+        makeLabel $"E-TICKET  |  {ticket.TicketId}" (Point(22, 13)) (Size(width - 145, 25)) 9.0f blue true
+
+    let bookingId =
+        makeLabel $"BOOKING  {ticket.BookingId}" (Point(22, 43)) (Size(width - 145, 22)) 8.5f muted false
+
+    let customer =
+        makeLabel ticket.CustomerName (Point(22, 75)) (Size(width - 150, 26)) 12.0f navy true
+
+    let showtime =
+        makeLabel $"SHOWTIME  {ticket.Showtime}" (Point(22, 104)) (Size(width - 150, 22)) 9.0f muted false
+
+    let issuedAt =
+        makeLabel (ticket.BookedAt.ToLocalTime().ToString("dd MMM yyyy  h:mm tt")) (Point(22, 128)) (Size(width - 150, 18)) 8.0f muted false
+
+    let seatTile =
+        new Panel(
+            Location = Point(width - 112, 29),
+            Size = Size(88, 96),
+            BackColor = pale
         )
 
-    closeButton.FlatAppearance.BorderSize <- 0
-    dialog.AcceptButton <- closeButton
-    dialog.CancelButton <- closeButton
+    let seatCaption =
+        makeLabel "SEAT" (Point(0, 13)) (Size(88, 18)) 8.0f muted true
 
-    dialog.Controls.Add(receiptBox)
-    dialog.Controls.Add(closeButton)
-    dialog.Controls.Add(banner)
+    let seatNumber =
+        makeLabel (SeatLayout.seatLabel ticket.Row ticket.Col) (Point(0, 32)) (Size(88, 40)) 19.0f blue true
 
-    dialog.ShowDialog() |> ignore
+    seatCaption.TextAlign <- ContentAlignment.MiddleCenter
+    seatNumber.TextAlign <- ContentAlignment.MiddleCenter
+    seatTile.Controls.AddRange([| seatCaption :> Control; seatNumber :> Control |])
+    card.Controls.AddRange(
+        [| accent :> Control
+           ticketId :> Control
+           bookingId :> Control
+           customer :> Control
+           showtime :> Control
+           issuedAt :> Control
+           seatTile :> Control |]
+    )
+    card
 
-/// Displays all tickets from one multi-seat booking in a single confirmation window.
 let showMany (tickets: Ticket list) : unit =
-    match tickets with
-    | [] -> ()
-    | [ ticket ] -> show ticket
-    | _ ->
+    if not (List.isEmpty tickets) then
+        let windowHeight = min 760 (max 430 (190 + tickets.Length * 174))
+
         use dialog =
             new Form(
-                Text = "Booking Confirmation",
-                StartPosition = FormStartPosition.CenterScreen,
-                FormBorderStyle = FormBorderStyle.FixedDialog,
+                Text = "Booking confirmed",
+                StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.Sizable,
                 MaximizeBox = false,
                 MinimizeBox = false,
-                ClientSize = Size(520, 460),
-                BackColor = Color.White
+                MinimumSize = Size(560, 420),
+                ClientSize = Size(720, windowHeight),
+                BackColor = pale,
+                Font = new Font("Segoe UI", 9.0f)
             )
-        let banner =
-            new Label(
-                Text = $"Booking Confirmed — {tickets.Length} seats",
-                Dock = DockStyle.Top,
-                Height = 44,
-                BackColor = Color.FromArgb(25, 135, 84),
-                ForeColor = Color.White,
-                TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font("Segoe UI", 12.0f, FontStyle.Bold)
+
+        let header =
+            new Panel(Dock = DockStyle.Top, Height = 92, BackColor = navy)
+
+        let headerTitle =
+            makeLabel "BOOKING CONFIRMED" (Point(26, 15)) (Size(620, 32)) 17.0f Color.White true
+
+        let headerSubtitle =
+            let seatCount = tickets.Length
+            let seatWord = if seatCount = 1 then "ticket is ready" else $"{seatCount} tickets are ready"
+            makeLabel $"Your {seatWord}. Keep the ticket ID for reference." (Point(28, 51)) (Size(650, 24)) 9.5f (Color.FromArgb(190, 204, 225)) false
+
+        header.Controls.AddRange([| headerTitle :> Control; headerSubtitle :> Control |])
+
+        let ticketList =
+            new FlowLayoutPanel(
+                Dock = DockStyle.Fill,
+                AutoScroll = true,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                Padding = Padding(22, 18, 22, 16),
+                BackColor = pale
             )
-        let receiptBox =
-            new TextBox(
-                Location = Point(20, 60),
-                Size = Size(480, 330),
-                Multiline = true,
-                ReadOnly = true,
-                ScrollBars = ScrollBars.Vertical,
-                Font = new Font("Consolas", 9.5f),
-                BackColor = Color.FromArgb(248, 249, 250),
-                BorderStyle = BorderStyle.FixedSingle,
-                Text = (tickets |> List.map TicketFactory.formatTicket |> String.concat (Environment.NewLine + Environment.NewLine)),
-                TabStop = false
-            )
-        let closeButton =
+
+        let footer =
+            new Panel(Dock = DockStyle.Bottom, Height = 66, BackColor = Color.White)
+
+        let doneButton =
             new Button(
-                Text = "Close",
-                Location = Point(200, 405),
-                Size = Size(120, 36),
-                DialogResult = DialogResult.OK,
-                BackColor = Color.FromArgb(13, 110, 253),
+                Text = "DONE",
+                Size = Size(126, 40),
+                Anchor = (AnchorStyles.Right ||| AnchorStyles.Top),
+                BackColor = blue,
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", 10.0f, FontStyle.Bold),
-                Cursor = Cursors.Hand
+                Font = new Font("Segoe UI", 9.0f, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                DialogResult = DialogResult.OK
             )
-        closeButton.FlatAppearance.BorderSize <- 0
-        dialog.AcceptButton <- closeButton
-        dialog.CancelButton <- closeButton
-        dialog.Controls.Add(receiptBox)
-        dialog.Controls.Add(closeButton)
-        dialog.Controls.Add(banner)
-        dialog.ShowDialog() |> ignore
+
+        doneButton.FlatAppearance.BorderSize <- 0
+        footer.Controls.Add doneButton
+        footer.Resize.Add(fun _ -> doneButton.Location <- Point(footer.ClientSize.Width - 150, 13))
+        dialog.AcceptButton <- doneButton
+        dialog.CancelButton <- doneButton
+
+        for ticket in tickets do
+            ticketList.Controls.Add(createTicketCard (max 400 (dialog.ClientSize.Width - 92)) ticket)
+
+        let resizeCards () =
+            let cardWidth = max 400 (ticketList.ClientSize.Width - 46)
+            for index in 0 .. ticketList.Controls.Count - 1 do
+                ticketList.Controls.[index].Width <- cardWidth
+
+        ticketList.SizeChanged.Add(fun _ -> resizeCards ())
+        dialog.Controls.Add(ticketList)
+        dialog.Controls.Add(footer)
+        dialog.Controls.Add(header)
+        dialog.Shown.Add(fun _ -> resizeCards ())
+
+        match Form.ActiveForm with
+        | null -> dialog.ShowDialog() |> ignore
+        | owner -> dialog.ShowDialog(owner) |> ignore
+
+let show (ticket: Ticket) : unit =
+    showMany [ ticket ]

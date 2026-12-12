@@ -7,4 +7,5 @@ type Movie = {
     Description: string
     Genre: string
     Rating: float
+    ImagePath: string
 }

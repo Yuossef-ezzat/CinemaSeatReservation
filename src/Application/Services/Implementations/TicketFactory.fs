@@ -23,6 +23,7 @@ let createTicket
     : Ticket =
     { TicketId = generateTicketId existingIds
       BookingId = ""
+      ShowtimeId = ""
       Showtime = showtime
       Row = row
       Col = col
