@@ -5,6 +5,7 @@ open System
 open System.IO
 open System.Drawing
 open System.Drawing.Drawing2D
+open System.Runtime.InteropServices
 open System.Windows.Forms
 open Types
 open SeatGridView
@@ -14,6 +15,10 @@ open CinemaSeatReservation.Repositories.Interfaces
 open CinemaSeatReservation.Application.Services.Interfaces
 open CinemaSeatReservation.Application.Services.Implementations
 open CinemaSeatReservation.Infrastructure.Storage
+
+module private NativeScrollBar =
+    [<DllImport("user32.dll", SetLastError = true)>]
+    extern bool ShowScrollBar(nativeint hWnd, int wBar, bool bShow)
 
 type MainForm(
     onTicketIssued   : Types.TicketDto -> unit,
@@ -223,6 +228,87 @@ type MainForm(
     let customerInfoButton = createDrawerBtn "CUSTOMER DETAILS" "user"     14 178
     let showMoviesButton   = createDrawerBtn "SHOW MOVIES"      "film"     14 254
 
+    let movieSearchLabel =
+        new Label(
+            Text      = "SEARCH BY TITLE",
+            Location  = Point(16, 298),
+            Size      = Size(220, 16),
+            ForeColor = Color.FromArgb(160, 180, 215),
+            Font      = new Font("Segoe UI", 7.5f, FontStyle.Bold)
+        )
+
+    let makeRoundedRegion (size: Size) radius =
+        use path = new GraphicsPath()
+        let rect = RectangleF(0.0f, 0.0f, float32 size.Width, float32 size.Height)
+        let diameter = radius * 2.0f
+        path.AddArc(rect.X, rect.Y, diameter, diameter, 180.0f, 90.0f)
+        path.AddArc(rect.Right - diameter, rect.Y, diameter, diameter, 270.0f, 90.0f)
+        path.AddArc(rect.Right - diameter, rect.Bottom - diameter, diameter, diameter, 0.0f, 90.0f)
+        path.AddArc(rect.X, rect.Bottom - diameter, diameter, diameter, 90.0f, 90.0f)
+        path.CloseFigure()
+        new Region(path)
+
+    let mutable movieSearchFocused = false
+
+    let movieSearchHost =
+        new Panel(
+            Location  = Point(14, 318),
+            Size      = Size(228, 36),
+            BackColor = Color.White,
+            Region    = makeRoundedRegion (Size(228, 36)) 9.0f
+        )
+
+    let movieSearchIcon =
+        new Panel(
+            Location  = Point(9, 9),
+            Size      = Size(18, 18),
+            BackColor = Color.White
+        )
+
+    let movieSearchBox =
+        new TextBox(
+            Location        = Point(34, 6),
+            Size            = Size(184, 24),
+            PlaceholderText = "Type a movie title",
+            BackColor       = Color.White,
+            ForeColor       = navy,
+            BorderStyle     = BorderStyle.None,
+            Font            = new Font("Segoe UI", 9.0f),
+            Anchor          = (AnchorStyles.Left ||| AnchorStyles.Right)
+        )
+
+    let genreFilterLabel =
+        new Label(
+            Text      = "FILTER BY GENRE",
+            Location  = Point(16, 364),
+            Size      = Size(220, 14),
+            ForeColor = Color.FromArgb(160, 180, 215),
+            Font      = new Font("Segoe UI", 7.5f, FontStyle.Bold)
+        )
+
+    let genreFilterHost =
+        new Panel(
+            Location  = Point(14, 382),
+            Size      = Size(228, 36),
+            BackColor = Color.White,
+            Region    = makeRoundedRegion (Size(228, 36)) 9.0f
+        )
+
+    let movieGenreFilter =
+        new ComboBox(
+            Location      = Point(6, 4),
+            Size          = Size(216, 28),
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor     = Color.White,
+            ForeColor     = navy,
+            FlatStyle     = FlatStyle.Flat,
+            Font          = new Font("Segoe UI", 8.5f),
+            DrawMode      = DrawMode.OwnerDrawFixed,
+            ItemHeight    = 24,
+            IntegralHeight = false,
+            DropDownHeight = 220
+        )
+
     let drawerCloseButton =
         new Button(
             Text      = "✕",
@@ -239,16 +325,27 @@ type MainForm(
 
     let movieNavigation =
         new FlowLayoutPanel(
-            Location      = Point(14, 302),
-            Size          = Size(228, 400),
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents  = true,
-            AutoScroll    = false,
+            Location      = Point(14, 424),
+            Size          = Size(228, 300),
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents  = false,
+            AutoScroll    = true,
+            TabStop       = true,
             BackColor     = navy,
             Padding       = Padding(6, 4, 6, 4),
             Anchor        = (AnchorStyles.Top ||| AnchorStyles.Bottom |||
                              AnchorStyles.Left ||| AnchorStyles.Right)
         )
+
+    let hideMovieScrollBar () =
+        if movieNavigation.IsHandleCreated then
+            NativeScrollBar.ShowScrollBar(movieNavigation.Handle, 3, false) |> ignore
+
+    let scrollMovieList (e: MouseEventArgs) =
+        let currentOffset = -(movieNavigation.AutoScrollPosition.Y)
+        let nextOffset = max 0 (currentOffset - e.Delta)
+        movieNavigation.AutoScrollPosition <- Point(0, nextOffset)
+        hideMovieScrollBar ()
 
     let drawerPanel =
         new Panel(
@@ -376,7 +473,7 @@ type MainForm(
         accountBadge.Location <- Point(this.ClientSize.Width - 68, 9)
         movieNavigation.Size  <-
             Size(max 210 (drawerPanel.ClientSize.Width - 28),
-                 max 100 (drawerPanel.ClientSize.Height - 316))
+                 max 100 (drawerPanel.ClientSize.Height - 438))
 
     let layoutContent () =
         let m   = 16
@@ -681,7 +778,12 @@ type MainForm(
                 MessageBox.Show(this, "No customer was found for that email.", "Customer not found") |> ignore
                 None
 
-    let showCustomerBookings () =
+    let cancelBooking (booking: CinemaSeatReservation.Domain.Entities.Booking) =
+        bookingService.Cancel(cinema, booking)
+        |> Result.map (fun () ->
+            if currentShowtime = booking.ShowtimeId then refreshView ())
+
+    let rec showCustomerBookings () =
         match findCustomerForHistory () with
         | None -> ()
         | Some customer ->
@@ -716,7 +818,7 @@ type MainForm(
                             let seatsText =
                                 if List.isEmpty seatList then "(ticket details unavailable)"
                                 else String.concat ", " seatList
-                            makeCard w 168 (fun card ->
+                            let card = makeCard w 168 (fun card ->
                                 let count = seatList.Length
                                 let seatTile =
                                     new Panel(Location = Point(w-114, 30),
@@ -744,6 +846,38 @@ type MainForm(
                                     seatTile :> Control
                                 |])
                             )
+                            let cancelButton =
+                                new Button(
+                                    Text      = "CANCEL",
+                                    Location  = Point(w - 114, 136),
+                                    Size      = Size(90, 24),
+                                    BackColor = Color.FromArgb(254, 242, 242),
+                                    ForeColor = Color.FromArgb(185, 28, 28),
+                                    FlatStyle = FlatStyle.Flat,
+                                    Font      = new Font("Segoe UI", 7.0f, FontStyle.Bold),
+                                    Cursor    = Cursors.Hand
+                                )
+                            cancelButton.FlatAppearance.BorderSize <- 0
+                            cancelButton.Click.Add(fun _ ->
+                                let answer =
+                                    MessageBox.Show(
+                                        this,
+                                        $"Cancel booking {b.Id} and release its seats?",
+                                        "Cancel booking",
+                                        MessageBoxButtons.YesNo,
+                                        MessageBoxIcon.Warning
+                                    )
+                                if answer = DialogResult.Yes then
+                                    match cancelBooking b with
+                                    | Error err ->
+                                        MessageBox.Show(this, err, "Cancellation failed") |> ignore
+                                    | Ok () ->
+                                        let dialog = card.FindForm()
+                                        if not (isNull dialog) then dialog.Close()
+                                        MessageBox.Show(this, "The booking was cancelled and its seats are available again.", "Booking cancelled") |> ignore
+                                        showCustomerBookings ())
+                            card.Controls.Add cancelButton
+                            card
                         )
                 )
 
@@ -893,8 +1027,82 @@ type MainForm(
             btn.FlatAppearance.BorderSize         <- 0
             btn.FlatAppearance.MouseOverBackColor <- Color.FromArgb(38, 58, 94)
 
-        movieNavigation.Location <- Point(14, 302)
-        movieNavigation.Size     <- Size(228, max 100 (drawerPanel.ClientSize.Height - 316))
+        movieNavigation.Location <- Point(14, 424)
+        movieNavigation.Size     <- Size(228, max 100 (drawerPanel.ClientSize.Height - 438))
+
+        movieSearchHost.Controls.Add movieSearchIcon
+        movieSearchHost.Controls.Add movieSearchBox
+        genreFilterHost.Controls.Add movieGenreFilter
+
+        movieSearchHost.Paint.Add(fun e ->
+            e.Graphics.SmoothingMode <- SmoothingMode.AntiAlias
+            use path = new GraphicsPath()
+            let rect = RectangleF(0.5f, 0.5f, float32 (movieSearchHost.Width - 1), float32 (movieSearchHost.Height - 1))
+            let d = 18.0f
+            path.AddArc(rect.X, rect.Y, d, d, 180.0f, 90.0f)
+            path.AddArc(rect.Right - d, rect.Y, d, d, 270.0f, 90.0f)
+            path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0.0f, 90.0f)
+            path.AddArc(rect.X, rect.Bottom - d, d, d, 90.0f, 90.0f)
+            path.CloseFigure()
+            use pen = new Pen((if movieSearchFocused then blue else Color.FromArgb(203, 213, 225)), if movieSearchFocused then 1.7f else 1.0f)
+            e.Graphics.DrawPath(pen, path)
+        )
+
+        movieSearchIcon.Paint.Add(fun e ->
+            e.Graphics.SmoothingMode <- SmoothingMode.AntiAlias
+            let iconColor = if movieSearchFocused then blue else mutedFg
+            use pen = new Pen(iconColor, 1.6f)
+            e.Graphics.DrawEllipse(pen, 2.0f, 2.0f, 10.0f, 10.0f)
+            e.Graphics.DrawLine(pen, 10.0f, 10.0f, 16.0f, 16.0f)
+        )
+
+        movieSearchBox.Enter.Add(fun _ ->
+            movieSearchFocused <- true
+            movieSearchHost.Invalidate()
+            movieSearchIcon.Invalidate())
+        movieSearchBox.Leave.Add(fun _ ->
+            movieSearchFocused <- false
+            movieSearchHost.Invalidate()
+            movieSearchIcon.Invalidate())
+
+        genreFilterHost.Paint.Add(fun e ->
+            e.Graphics.SmoothingMode <- SmoothingMode.AntiAlias
+            use path = new GraphicsPath()
+            let rect = RectangleF(0.5f, 0.5f, float32 (genreFilterHost.Width - 1), float32 (genreFilterHost.Height - 1))
+            let d = 18.0f
+            path.AddArc(rect.X, rect.Y, d, d, 180.0f, 90.0f)
+            path.AddArc(rect.Right - d, rect.Y, d, d, 270.0f, 90.0f)
+            path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0.0f, 90.0f)
+            path.AddArc(rect.X, rect.Bottom - d, d, d, 90.0f, 90.0f)
+            path.CloseFigure()
+            let focused = movieGenreFilter.Focused || movieGenreFilter.DroppedDown
+            use pen = new Pen((if focused then blue else Color.FromArgb(203, 213, 225)), if focused then 1.7f else 1.0f)
+            e.Graphics.DrawPath(pen, path)
+        )
+
+        movieGenreFilter.Enter.Add(fun _ -> genreFilterHost.Invalidate())
+        movieGenreFilter.Leave.Add(fun _ -> genreFilterHost.Invalidate())
+        movieGenreFilter.DropDownClosed.Add(fun _ -> genreFilterHost.Invalidate())
+        movieGenreFilter.DrawItem.Add(fun e ->
+            if e.Index >= 0 then
+                let selected = (e.State &&& DrawItemState.Selected) = DrawItemState.Selected
+                let backColor = if selected then Color.FromArgb(235, 242, 255) else Color.White
+                let foreColor = if selected then blue else darkFg
+                use brush = new SolidBrush(backColor)
+                e.Graphics.FillRectangle(brush, e.Bounds)
+                let text = string movieGenreFilter.Items.[e.Index]
+                TextRenderer.DrawText(
+                    e.Graphics, text, movieGenreFilter.Font,
+                    Rectangle(e.Bounds.X + 10, e.Bounds.Y, e.Bounds.Width - 16, e.Bounds.Height),
+                    foreColor,
+                    TextFormatFlags.Left ||| TextFormatFlags.VerticalCenter ||| TextFormatFlags.EndEllipsis
+                )
+        )
+
+        movieNavigation.MouseWheel.Add scrollMovieList
+        movieNavigation.MouseEnter.Add(fun _ -> movieNavigation.Focus() |> ignore)
+        movieNavigation.HandleCreated.Add(fun _ -> hideMovieScrollBar ())
+        movieNavigation.Scroll.Add(fun _ -> hideMovieScrollBar ())
 
         drawerPanel.Controls.AddRange(
             [| dLogo              :> Control
@@ -907,6 +1115,10 @@ type MainForm(
                dDiv2              :> Control
                moviesSectionLbl   :> Control
                showMoviesButton   :> Control
+               movieSearchLabel   :> Control
+               movieSearchHost    :> Control
+               genreFilterLabel   :> Control
+               genreFilterHost    :> Control
                movieNavigation    :> Control
                drawerCloseButton  :> Control
                dDiv3              :> Control |]
@@ -917,7 +1129,17 @@ type MainForm(
         let cardHoverBg   = Color.FromArgb(38,  56,  88)
         let cardSelBg     = Color.FromArgb(30,  58, 104)
         let cardBorder    = Color.FromArgb(48,  70, 108)
-        let movieCards    = ResizeArray<Panel>()
+        let movieCards    = ResizeArray<Movie * Panel>()
+        let noMoviesFoundLabel =
+            new Label(
+                Text      = "No movies match your search.",
+                Size      = Size(184, 40),
+                ForeColor = Color.FromArgb(160, 180, 215),
+                Font      = new Font("Segoe UI", 8.0f),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Visible   = false,
+                Margin    = Padding(4)
+            )
 
         let cardIsSelected (c: Panel) =
             match c.Tag with
@@ -925,7 +1147,7 @@ type MainForm(
             | _ -> false
 
         let selectMovieCard (card: Panel) (movieId: string) =
-            for c in movieCards do
+            for (_, c) in movieCards do
                 c.Tag       <- false
                 c.BackColor <- cardNormalBg
                 c.Invalidate()
@@ -933,6 +1155,33 @@ type MainForm(
             card.BackColor <- cardSelBg
             card.Invalidate()
             selectMovie movieId
+
+        movieGenreFilter.Items.Add("All genres") |> ignore
+        movies
+        |> List.map (fun movie -> movie.Genre)
+        |> List.distinct
+        |> List.sort
+        |> List.iter (fun genre -> movieGenreFilter.Items.Add genre |> ignore)
+        movieGenreFilter.SelectedIndex <- 0
+
+        let applyMovieFilters () =
+            let query = movieSearchBox.Text.Trim()
+            let selectedGenre = string movieGenreFilter.SelectedItem
+            let matches movie =
+                let titleMatches =
+                    String.IsNullOrWhiteSpace query
+                    || movie.Title.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+                let genreMatches =
+                    selectedGenre = "All genres"
+                    || String.Equals(movie.Genre, selectedGenre, StringComparison.OrdinalIgnoreCase)
+                titleMatches && genreMatches
+            for (movie, card) in movieCards do
+                card.Visible <- matches movie
+            noMoviesFoundLabel.Visible <- movieCards |> Seq.forall (fun (movie, _) -> not (matches movie))
+            movieNavigation.AutoScrollPosition <- Point(0, 0)
+
+        movieSearchBox.TextChanged.Add(fun _ -> applyMovieFilters ())
+        movieGenreFilter.SelectedIndexChanged.Add(fun _ -> applyMovieFilters ())
 
         let drawCardBorder (e: PaintEventArgs) (card: Panel) =
             e.Graphics.SmoothingMode <- SmoothingMode.AntiAlias
@@ -951,7 +1200,7 @@ type MainForm(
         for movie in movies do
             let card =
                 new Panel(
-                    Size      = Size(100, 84),
+                Size      = Size(190, 84),
                     BackColor = cardNormalBg,
                     Cursor    = Cursors.Hand,
                     Margin    = Padding(3),
@@ -961,7 +1210,7 @@ type MainForm(
             let pic =
                 new PictureBox(
                     Location  = Point(4, 4),
-                    Size      = Size(92, 48),
+                    Size      = Size(182, 48),
                     SizeMode  = PictureBoxSizeMode.Zoom,
                     BackColor = navyCard
                 )
@@ -977,7 +1226,7 @@ type MainForm(
                 new Label(
                     Text         = movie.Title,
                     Location     = Point(3, 54),
-                    Size         = Size(94, 26),
+                    Size         = Size(184, 26),
                     Font         = new Font("Segoe UI", 7.5f, FontStyle.Bold),
                     ForeColor    = Color.FromArgb(205, 220, 245),
                     TextAlign    = ContentAlignment.MiddleCenter,
@@ -987,6 +1236,8 @@ type MainForm(
             card.Paint.Add(fun e -> drawCardBorder e card)
             card.MouseEnter.Add(fun _ ->
                 if not (cardIsSelected card) then card.BackColor <- cardHoverBg)
+            card.MouseEnter.Add(fun _ -> movieNavigation.Focus() |> ignore)
+            card.MouseWheel.Add scrollMovieList
             card.MouseLeave.Add(fun _ ->
                 card.BackColor <- (if cardIsSelected card then cardSelBg else cardNormalBg))
 
@@ -994,10 +1245,17 @@ type MainForm(
             card.Click.Add(fun _ -> activate ())
             pic.Click.Add(fun _ -> activate ())
             title.Click.Add(fun _ -> activate ())
+            pic.MouseEnter.Add(fun _ -> movieNavigation.Focus() |> ignore)
+            title.MouseEnter.Add(fun _ -> movieNavigation.Focus() |> ignore)
+            pic.MouseWheel.Add scrollMovieList
+            title.MouseWheel.Add scrollMovieList
 
             card.Controls.AddRange([| pic :> Control; title :> Control |])
-            movieCards.Add card
+            movieCards.Add(movie, card)
             movieNavigation.Controls.Add card
+
+        movieNavigation.Controls.Add noMoviesFoundLabel
+        applyMovieFilters ()
 
         // ── Seat card ──
         movieBand.Controls.AddRange(
@@ -1050,9 +1308,15 @@ type MainForm(
         ticketsButton.Click.Add(fun _ ->
             drawerPanel.Visible <- false; layoutContent (); showCustomerTickets ())
         showMoviesButton.Click.Add(fun _ ->
-            movieNavigation.Visible <- not movieNavigation.Visible
+            let visible = not movieNavigation.Visible
+            movieNavigation.Visible <- visible
+            movieSearchLabel.Visible <- visible
+            movieSearchHost.Visible  <- visible
+            genreFilterLabel.Visible <- visible
+            genreFilterHost.Visible  <- visible
             showMoviesButton.Text   <-
-                if movieNavigation.Visible then "HIDE MOVIES" else "SHOW MOVIES")
+                if visible then "HIDE MOVIES" else "SHOW MOVIES"
+            if visible then hideMovieScrollBar ())
         customerInfoButton.Click.Add(fun _ ->
             drawerPanel.Visible <- false; layoutContent (); showCustomerInfo ())
         drawerCloseButton.Click.Add(fun _ ->
@@ -1062,7 +1326,8 @@ type MainForm(
         drawerPanel.Resize.Add(fun _ ->
             movieNavigation.Size <-
                 Size(max 210 (drawerPanel.ClientSize.Width - 28),
-                     max 100 (drawerPanel.ClientSize.Height - 316)))
+                     max 100 (drawerPanel.ClientSize.Height - 438))
+            hideMovieScrollBar ())
 
         this.KeyPreview <- true
         this.KeyDown.Add(fun e ->
@@ -1072,7 +1337,7 @@ type MainForm(
 
         if not (List.isEmpty movies) then
             match movieCards |> Seq.tryHead with
-            | Some c -> c.Tag <- true; c.BackColor <- cardSelBg; c.Invalidate()
+            | Some (_, c) -> c.Tag <- true; c.BackColor <- cardSelBg; c.Invalidate()
             | None -> ()
             selectMovie currentMovieId
         contentPanel.Resize.Add(fun _ -> layoutContent ())
@@ -1085,6 +1350,7 @@ type MainForm(
         layoutHeader ()
         layoutContent ()
         refreshView ()
+        this.Shown.Add(fun _ -> hideMovieScrollBar ())
 
     // ═══════════════════════════════════════════════════════════
     // CONSTRUCTORS + PUBLIC MEMBERS
