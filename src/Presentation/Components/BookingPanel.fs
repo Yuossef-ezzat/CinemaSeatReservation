@@ -6,13 +6,13 @@ open System.Drawing.Drawing2D
 open System.Windows.Forms
 open Types
 open System.Net.Mail
-open CinemaSeatReservation.Infrastructure.Storage
+open CinemaSeatReservation.Application.Services.Interfaces
 
 type private ShowtimeChoice =
     { Id: string; Label: string }
     override this.ToString() = this.Label
 
-type BookingPanel(customerPath: string) as this =
+type BookingPanel(customerService: ICustomerService) as this =
     inherit Panel()
 
     // ── Events ────────────────────────────────────────────────
@@ -395,7 +395,7 @@ type BookingPanel(customerPath: string) as this =
                         if not validEmail then
                             showMessage "Enter a valid email address." true
                         else
-                            match CsvCustomerStorage.getOrCreate customerPath customerName customerEmail with
+                            match customerService.GetOrCreate customerName customerEmail with
                             | Error err -> showMessage err true
                             | Ok customer ->
                                 let baseReq =

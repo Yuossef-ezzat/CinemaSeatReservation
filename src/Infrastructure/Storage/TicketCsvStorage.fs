@@ -1,4 +1,4 @@
-module Storage
+module TicketCsvStorage
 
 open System
 open System.IO
@@ -31,7 +31,7 @@ let private escape (s: string) =
     if s.Contains "," || s.Contains "\"" then "\"" + s.Replace("\"", "\"\"") + "\""
     else s
 
-let private toLine (t: Ticket) =
+let private toLine (t: TicketDto) =
     [ t.TicketId
       t.BookingId
       t.ShowtimeId
@@ -68,7 +68,7 @@ let private splitLine (line: string) : string list =
     fields.Add(current.ToString())
     List.ofSeq fields
 
-let private parseLine (line: string) : Ticket option =
+let private parseLine (line: string) : TicketDto option =
     match splitLine line with
     | ([ id; _; _; _; _; _; _; _ ] as fields)
     | ([ id; _; _; _; _; _; _ ] as fields)
@@ -86,7 +86,7 @@ let private parseLine (line: string) : Ticket option =
         | _ -> None
     | _ -> None
 
-let saveTickets (path: string) (tickets: Ticket list) : Result<unit, string> =
+let saveTickets (path: string) (tickets: TicketDto list) : Result<unit, string> =
     try
         if not (List.isEmpty tickets) then
             let needsHeader = not (File.Exists path) || FileInfo(path).Length = 0L
@@ -130,10 +130,10 @@ let saveTickets (path: string) (tickets: Ticket list) : Result<unit, string> =
     with ex ->
         Error $"Failed to save ticket to '{path}': {ex.Message}"
 
-let saveTicket (path: string) (ticket: Ticket) : Result<unit, string> =
+let saveTicket (path: string) (ticket: TicketDto) : Result<unit, string> =
     saveTickets path [ ticket ]
 
-let loadTickets (path: string) : Ticket list =
+let loadTickets (path: string) : TicketDto list =
     try
         if not (File.Exists path) then []
         else
@@ -143,13 +143,6 @@ let loadTickets (path: string) : Ticket list =
             |> List.ofArray
     with _ -> []
 
-let restoreReservations (cinema: Map<string, SeatGrid>) (tickets: Ticket list) : unit =
-    for t in tickets do
-        match Map.tryFind t.ShowtimeId cinema with
-        | Some grid when t.Row >= 0 && t.Row < Array2D.length1 grid
-                      && t.Col >= 0 && t.Col < Array2D.length2 grid ->
-            grid.[t.Row, t.Col] <- Reserved
-        | _ -> ()
 let deleteTickets (path: string) (ticketIds: Set<string>) : Result<unit, string> =
     try
         let remaining =
