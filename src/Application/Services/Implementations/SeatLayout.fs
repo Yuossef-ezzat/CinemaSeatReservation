@@ -45,3 +45,12 @@ let createCinemaForShowtimes (showtimeIds: seq<string>) : Map<string, SeatGrid> 
     |> Seq.distinct
     |> Seq.map (fun showtimeId -> showtimeId, createGrid ())
     |> Map.ofSeq
+
+/// Marks seats as Reserved for every persisted ticket that maps to a grid cell.
+let restoreReservations (cinema: Map<string, SeatGrid>) (tickets: TicketDto list) : unit =
+    for t in tickets do
+        match Map.tryFind t.ShowtimeId cinema with
+        | Some grid when t.Row >= 0 && t.Row < Array2D.length1 grid
+                      && t.Col >= 0 && t.Col < Array2D.length2 grid ->
+            grid.[t.Row, t.Col] <- Reserved
+        | _ -> ()

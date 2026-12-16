@@ -16,9 +16,9 @@ open CinemaSeatReservation.Application.Services.Implementations
 open CinemaSeatReservation.Infrastructure.Storage
 
 type MainForm(
-    onTicketIssued   : Types.Ticket -> unit,
+    onTicketIssued   : Types.TicketDto -> unit,
     storagePath      : string,
-    ?onBookingIssued : Types.Ticket list -> unit
+    ?onBookingIssued : Types.TicketDto list -> unit
 ) as this =
 
     inherit Form()
@@ -34,38 +34,22 @@ type MainForm(
     let customerCsvPath = Path.Combine(storageDirectory, "customer.csv")
     let bookingCsvPath  = Path.Combine(storageDirectory, "bookings.csv")
 
+    let ticketStorage   : ITicketStorage   = FileTicketStorage storagePath
+    let bookingStorage  : IBookingStorage  = FileBookingStorage bookingCsvPath
+    let customerService : ICustomerService = FileCustomerService customerCsvPath
+    let catalogService  : ICatalogService  = FileCatalogService ()
+
     // ── Data ──────────────────────────────────────────────────
-    let movies        = CsvCatalogStorage.loadMovies ()
-    let showtimes     = CsvCatalogStorage.loadShowtimes ()
+    let movies        = catalogService.GetMovies ()
+    let showtimes     = catalogService.GetShowtimes ()
     let cinema        = SeatLayout.createCinemaForShowtimes (showtimes |> Seq.map (fun s -> s.Id))
-    let loadedTickets = Storage.loadTickets storagePath
+    let loadedTickets = ticketStorage.Load ()
 
-    let mutable existingIds =
-        loadedTickets |> List.map (fun t -> t.TicketId) |> Set.ofList
-
-    let issuedServiceTickets = ResizeArray<CinemaSeatReservation.Domain.Entities.Ticket>()
-
-    // ── Ticket repository (logic unchanged) ───────────────────
-    let ticketRepository =
-        { new ITicketRepository with
-            member _.Create(ticket) =
-                let rec freshId () =
-                    let c = "TKT-" + Guid.NewGuid().ToString("N").Substring(0,12).ToUpperInvariant()
-                    if Set.contains c existingIds ||
-                       issuedServiceTickets |> Seq.exists (fun t -> t.TicketId = c)
-                    then freshId () else c
-                let saved = { ticket with TicketId = freshId () }
-                issuedServiceTickets.Add saved
-                saved
-            member _.GetById id =
-                issuedServiceTickets |> Seq.tryFind (fun t -> t.TicketId = id)
-            member _.GetByBookingId id =
-                issuedServiceTickets |> Seq.filter (fun t -> t.BookingId = id) |> Seq.toList
-            member _.GetByCustomerId id =
-                issuedServiceTickets |> Seq.filter (fun t -> t.CustomerId = id) |> Seq.toList
-            member _.GetAll() = List.ofSeq issuedServiceTickets }
+    let ticketRepository : ITicketRepository =
+        InMemoryTicketRepository(loadedTickets |> List.map (fun t -> t.TicketId) |> Set.ofList)
 
     let ticketService = TicketService(ticketRepository) :> ITicketService
+    let bookingService = BookingService(ticketService, ticketStorage, bookingStorage)
 
     let mutable currentMovieId  = movies    |> List.tryHead |> Option.map (fun m -> m.MovieId)  |> Option.defaultValue ""
     let mutable currentShowtime = showtimes |> List.tryHead |> Option.map (fun s -> s.Id)        |> Option.defaultValue ""
@@ -368,7 +352,7 @@ type MainForm(
     let seatGridView = new SeatGridView(SeatLayout.Rows, SeatLayout.Cols)
 
     // ── Booking host ──────────────────────────────────────────
-    let bookingPanel = new BookingPanel(customerCsvPath)
+    let bookingPanel = new BookingPanel(customerService)
 
     let bookingHost =
         new Panel(
@@ -443,7 +427,7 @@ type MainForm(
                 let old = moviePoster.Image
                 moviePoster.Image <- null
                 old.Dispose()
-            let imgPath = CsvCatalogStorage.resolveAssetPath m.ImagePath
+            let imgPath = catalogService.ResolveAssetPath m.ImagePath
             if not (String.IsNullOrWhiteSpace m.ImagePath) && File.Exists imgPath then
                 try
                     use src = Image.FromFile imgPath
@@ -508,76 +492,18 @@ type MainForm(
             bookingPanel.ShowMessage($"Seat {SeatLayout.seatLabel row col} is already reserved.", true)
 
     let handleBookRequested (requests: MultiSeatBookingRequest) =
-        match requests with
-        | [] -> bookingPanel.ShowMessage("Select at least one seat.", true)
-        | head :: _ ->
-            match Map.tryFind head.ShowtimeId cinema with
-            | None -> bookingPanel.ShowMessage("Selected showtime was not found.", true)
-            | Some grid ->
-                if requests |> List.exists (fun r ->
-                    r.ShowtimeId <> head.ShowtimeId ||
-                    r.CustomerId <> head.CustomerId ||
-                    r.CustomerEmail <> head.CustomerEmail)
-                then bookingPanel.ShowMessage("All seats must use the same customer and showtime.", true)
-                else
-                    let reserved = ResizeArray<int * int>()
-                    let mutable reservationError : string option = None
-                    for req in requests do
-                        if reservationError.IsNone then
-                            match Booking.reserveSeat grid req.Row req.Col with
-                            | Ok ()                -> reserved.Add(req.Row, req.Col)
-                            | Error InvalidSeat    -> reservationError <- Some "Invalid seat position."
-                            | Error AlreadyReserved ->
-                                reservationError <- Some $"Seat {SeatLayout.seatLabel req.Row req.Col} is already reserved."
-                    match reservationError with
-                    | Some msg ->
-                        for r,c in reserved do Booking.releaseSeat grid r c
-                        bookingPanel.ShowMessage(msg, true)
-                    | None ->
-                        let bookingId = "BKG-" + Guid.NewGuid().ToString("N")
-                        let booking : CinemaSeatReservation.Domain.Entities.Booking =
-                            { Id = bookingId; ShowtimeId = head.ShowtimeId
-                              CustomerId = head.CustomerId; BookedAt = DateTime.UtcNow }
-                        let bookingSeats : CinemaSeatReservation.Domain.Entities.BookingSeat list =
-                            requests |> List.map (fun req ->
-                                { BookingId = bookingId; SeatId = SeatLayout.seatLabel req.Row req.Col })
-                        match ticketService.GenerateTickets booking bookingSeats with
-                        | Error err ->
-                            for r,c in reserved do Booking.releaseSeat grid r c
-                            bookingPanel.ShowMessage(err, true)
-                        | Ok serviceTickets ->
-                            let tickets : Types.Ticket list =
-                                List.zip requests serviceTickets
-                                |> List.map (fun (req, t) ->
-                                    { Types.TicketId     = t.TicketId
-                                      BookingId          = t.BookingId
-                                      ShowtimeId         = req.ShowtimeId
-                                      Showtime           = req.Showtime
-                                      Row                = req.Row
-                                      Col                = req.Col
-                                      CustomerName       = req.CustomerName
-                                      BookedAt           = t.IssuedAt })
-                            match Storage.saveTickets storagePath tickets with
-                            | Error err ->
-                                for r,c in reserved do Booking.releaseSeat grid r c
-                                bookingPanel.ShowMessage(err, true)
-                            | Ok () ->
-                                match CsvBookingStorage.saveBooking bookingCsvPath booking with
-                                | Error err ->
-                                    let ids = tickets |> List.map (fun t -> t.TicketId) |> Set.ofList
-                                    Storage.deleteTickets storagePath ids |> ignore
-                                    for r,c in reserved do Booking.releaseSeat grid r c
-                                    bookingPanel.ShowMessage(err, true)
-                                | Ok () ->
-                                    existingIds <-
-                                        tickets |> List.fold (fun s t -> Set.add t.TicketId s) existingIds
-                                    selectedSeats <- []
-                                    seatGridView.ClearSelection()
-                                    if head.ShowtimeId = currentShowtime then refreshView ()
-                                    bookingPanel.ClearInputs()
-                                    let seats = requests |> List.map (fun r -> SeatLayout.seatLabel r.Row r.Col) |> String.concat ", "
-                                    bookingPanel.ShowMessage($"Successfully booked {seats}.", false)
-                                    issueBooking tickets
+        match bookingService.Book(cinema, requests) with
+        | Error err -> bookingPanel.ShowMessage(err, true)
+        | Ok tickets ->
+            selectedSeats <- []
+            seatGridView.ClearSelection()
+            match requests with
+            | head :: _ when head.ShowtimeId = currentShowtime -> refreshView ()
+            | _ -> ()
+            bookingPanel.ClearInputs()
+            let seats = requests |> List.map (fun r -> SeatLayout.seatLabel r.Row r.Col) |> String.concat ", "
+            bookingPanel.ShowMessage($"Successfully booked {seats}.", false)
+            issueBooking tickets
 
     // ═══════════════════════════════════════════════════════════
     // DIALOG HELPERS
@@ -722,7 +648,7 @@ type MainForm(
             MessageBox.Show(this, "Enter the customer's email in the booking panel first.", "Customer details") |> ignore
         else
             let (name, customerId, subtitle) =
-                match CsvCustomerStorage.findByEmail customerCsvPath email with
+                match customerService.FindByEmail email with
                 | Some c -> c.Name, c.Id, "Your profile is saved and ready."
                 | None   ->
                     let n = bookingPanel.CustomerName
@@ -749,7 +675,7 @@ type MainForm(
             MessageBox.Show(this, "Enter your email in the booking panel first.", "Email required") |> ignore
             None
         else
-            match CsvCustomerStorage.findByEmail customerCsvPath email with
+            match customerService.FindByEmail email with
             | Some c -> Some c
             | None ->
                 MessageBox.Show(this, "No customer was found for that email.", "Customer not found") |> ignore
@@ -759,8 +685,8 @@ type MainForm(
         match findCustomerForHistory () with
         | None -> ()
         | Some customer ->
-            let bookings = CsvBookingStorage.getByCustomerId bookingCsvPath customer.Id
-            let tickets  = Storage.loadTickets storagePath
+            let bookings = bookingStorage.GetByCustomerId customer.Id
+            let tickets  = ticketStorage.Load ()
             let pale = Color.FromArgb(246, 248, 252)
             let subtitle =
                 if List.isEmpty bookings then "No bookings found."
@@ -826,10 +752,10 @@ type MainForm(
         | None -> ()
         | Some customer ->
             let bookingIds =
-                CsvBookingStorage.getByCustomerId bookingCsvPath customer.Id
+                bookingStorage.GetByCustomerId customer.Id
                 |> List.map (fun b -> b.Id) |> Set.ofList
             let tickets =
-                Storage.loadTickets storagePath
+                ticketStorage.Load ()
                 |> List.filter (fun t -> Set.contains t.BookingId bookingIds)
             let pale = Color.FromArgb(246, 248, 252)
             let subtitle =
@@ -875,7 +801,7 @@ type MainForm(
     // FORM INITIALIZATION
     // ═══════════════════════════════════════════════════════════
     do
-        Storage.restoreReservations cinema loadedTickets
+        SeatLayout.restoreReservations cinema loadedTickets
 
         this.Text            <- "Cinema Seat Reservation"
         this.StartPosition   <- FormStartPosition.CenterScreen
@@ -1041,7 +967,7 @@ type MainForm(
                 )
             if not (String.IsNullOrWhiteSpace movie.ImagePath) then
                 try
-                    let imgPath = CsvCatalogStorage.resolveAssetPath movie.ImagePath
+                    let imgPath = catalogService.ResolveAssetPath movie.ImagePath
                     if File.Exists imgPath then
                         use src = Image.FromFile imgPath
                         pic.Image <- new Bitmap(src)
@@ -1164,7 +1090,7 @@ type MainForm(
     // CONSTRUCTORS + PUBLIC MEMBERS
     // ═══════════════════════════════════════════════════════════
     new() =
-        new MainForm(ignore, Storage.DefaultPath, onBookingIssued = TicketDialog.showMany)
+        new MainForm(ignore, TicketCsvStorage.DefaultPath, onBookingIssued = TicketDialog.showMany)
 
     member _.SeatGrid          = seatGridView
     member _.BookingInputPanel = bookingPanel

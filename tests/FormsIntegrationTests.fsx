@@ -1,5 +1,5 @@
-#r "C:/Program Files/dotnet/shared/Microsoft.WindowsDesktop.App/9.0.10/System.Windows.Forms.dll"
-#r "C:/Program Files/dotnet/shared/Microsoft.WindowsDesktop.App/9.0.10/System.Drawing.Common.dll"
+#r "C:/Program Files/dotnet/shared/Microsoft.WindowsDesktop.App/9.0.23/System.Windows.Forms.dll"
+#r "C:/Program Files/dotnet/shared/Microsoft.WindowsDesktop.App/9.0.23/System.Drawing.Common.dll"
 #r "../bin/Debug/net9.0-windows/CinemaSeatReservation.dll"
 
 open System
@@ -31,13 +31,20 @@ let runOnSta (action: unit -> unit) =
     | Some ex -> raise ex
     | None -> ()
 
+let rec allControls (control: Control) : seq<Control> =
+    seq {
+        yield control
+        for child in Seq.cast<Control> control.Controls do
+            yield! allControls child
+    }
+
 runOnSta (fun () ->
     let tempDir = Path.Combine(Path.GetTempPath(), "cinema_forms_test_" + Guid.NewGuid().ToString("N"))
     Directory.CreateDirectory tempDir |> ignore
     let csvPath = Path.Combine(tempDir, "tickets.csv")
 
     try
-        let issuedTickets = ResizeArray<Ticket>()
+        let issuedTickets = ResizeArray<TicketDto>()
         use form = new MainForm((fun t -> issuedTickets.Add t), csvPath)
         form.ShowInTaskbar <- false
         form.Opacity <- 0.0
@@ -54,16 +61,13 @@ runOnSta (fun () ->
         let gridView = form.SeatGrid
         let panel = form.BookingInputPanel
 
-        // Locate input controls inside BookingPanel
-        let textBoxes = panel.Controls |> Seq.cast<Control> |> Seq.choose (function :? TextBox as tb -> Some tb | _ -> None) |> Seq.toList
-        let combo = panel.Controls |> Seq.cast<Control> |> Seq.pick (function :? ComboBox as cb -> Some cb | _ -> None)
-        let bookBtn = panel.Controls |> Seq.cast<Control> |> Seq.pick (function :? Button as b -> Some b | _ -> None)
-        let msgLabel =
-            panel.Controls
-            |> Seq.cast<Control>
-            |> Seq.filter (fun c -> c :? Label)
-            |> Seq.cast<Label>
-            |> Seq.find (fun l -> l.Location.Y >= 500)
+        // Locate input controls inside BookingPanel (controls are nested in wrappers)
+        let panelControls = allControls panel |> Seq.toList
+        let textBoxes = panelControls |> Seq.choose (function :? TextBox as tb -> Some tb | _ -> None) |> Seq.toList
+        let combo = panelControls |> Seq.pick (function :? ComboBox as cb -> Some cb | _ -> None)
+        let bookBtn = panelControls |> Seq.pick (function :? Button as b -> Some b | _ -> None)
+        let msgBar = panelControls |> Seq.pick (function :? Panel as p when p.Location.Y = 472 -> Some p | _ -> None)
+        let msgLabel = msgBar.Controls |> Seq.cast<Control> |> Seq.pick (function :? Label as l -> Some l | _ -> None)
 
         let rowBox = textBoxes.[2]
         let colBox = textBoxes.[3]
@@ -83,7 +87,7 @@ runOnSta (fun () ->
         bookBtn.PerformClick()
         check "out-of-range row rejected" (issuedTickets.Count = 0 && msgLabel.ForeColor.R > msgLabel.ForeColor.G)
 
-        rowBox.Text <- "1"
+        rowBox.Text <- "A"
         colBox.Text <- "1"
         nameBox.Text <- "   "
         bookBtn.PerformClick()
@@ -94,7 +98,7 @@ runOnSta (fun () ->
         let a1Btn = seatButtons |> List.find (fun b -> b.Text = "A1")
         let initialColor = a1Btn.BackColor
         a1Btn.PerformClick()
-        check "clicking A1 sets rowBox=1, colBox=1" (rowBox.Text = "1" && colBox.Text = "1")
+        check "clicking A1 sets rowBox=A, colBox=1" (rowBox.Text = "A" && colBox.Text = "1")
         check "clicking A1 highlights seat yellow" (a1Btn.BackColor <> initialColor && a1Btn.BackColor.R > 200uy && a1Btn.BackColor.G > 180uy)
 
         // 3) Valid booking reserves A1, saves CSV, clears inputs, turns A1 red
@@ -110,10 +114,10 @@ runOnSta (fun () ->
         check "ticket has 0-based row=0, col=0" (issuedTickets.[0].Row = 0 && issuedTickets.[0].Col = 0)
         check "inputs cleared after booking" (rowBox.Text = "" && colBox.Text = "" && nameBox.Text = "")
         check "A1 button turns red after booking" (a1Btn.BackColor.R > 200uy && a1Btn.BackColor.G < 80uy)
-        check "summary updated to Available: 79 | Reserved: 1" (form.SummaryText.Contains("Available: 79") && form.SummaryText.Contains("Reserved: 1"))
+        check "summary updated to 79 available / 1 reserved" (form.SummaryText.Contains("✓79") && form.SummaryText.Contains("✗1"))
 
         // 4) Double booking same seat fails with red error and issues no ticket
-        rowBox.Text <- "1"
+        rowBox.Text <- "A"
         colBox.Text <- "1"
         nameBox.Text <- "Second User"
         bookBtn.PerformClick()
@@ -123,7 +127,7 @@ runOnSta (fun () ->
 
         // 5) Switching showtime shows independent grid (A1 is still green/available in 03:00 PM)
         combo.SelectedIndex <- 1
-        check "second showtime starts with 80 available" (form.SummaryText.Contains("Available: 80") && form.SummaryText.Contains("Reserved: 0"))
+        check "second showtime starts with 80 available" (form.SummaryText.Contains("✓80") && form.SummaryText.Contains("✗0"))
         check "A1 is green in second showtime" (a1Btn.BackColor.G > 140uy && a1Btn.BackColor.R < 80uy)
 
         // 6) Reopening MainForm restores reserved seat from CSV
@@ -141,7 +145,7 @@ runOnSta (fun () ->
         check "my bookings and my tickets buttons are visible" (Set.contains "MY BOOKINGS" headerButtons && Set.contains "MY TICKETS" headerButtons)
         let reopenedButtons = reopened.SeatGrid.Controls |> Seq.cast<Control> |> Seq.choose (function :? Button as b -> Some b | _ -> None) |> Seq.toList
         let reopenedA1 = reopenedButtons |> List.find (fun b -> b.Text = "A1")
-        check "reopened form restores summary Reserved: 1" (reopened.SummaryText.Contains("Reserved: 1"))
+        check "reopened form restores summary Reserved: 1" (reopened.SummaryText.Contains("✗1"))
         check "reopened form renders A1 in red" (reopenedA1.BackColor.R > 200uy && reopenedA1.BackColor.G < 80uy)
 
         printfn "Forms integration checks passed."

@@ -1,4 +1,5 @@
-#load "../src/Domain/Types.fs"
+#load "../src/Domain/Types/SeatGrid.fs"
+#load "../src/Domain/Types/TicketDto.fs"
 #load "../src/Application/Services/Implementations/SeatLayout.fs"
 
 open Types

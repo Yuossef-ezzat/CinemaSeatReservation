@@ -31,7 +31,7 @@ let private lbl text (pt: Point) (sz: Size) fsize color bold =
     )
 
 // ── Single ticket card ────────────────────────────────────────
-let private createTicketCard (width: int) (ticket: Ticket) =
+let private createTicketCard (width: int) (ticket: TicketDto) =
     let cardH = 158
 
     let card =
@@ -146,7 +146,7 @@ let private createTicketCard (width: int) (ticket: Ticket) =
     card
 
 // ── Dialog ────────────────────────────────────────────────────
-let showMany (tickets: Ticket list) : unit =
+let showMany (tickets: TicketDto list) : unit =
     if List.isEmpty tickets then () else
 
     let winH = min 800 (max 440 (200 + tickets.Length * 180))
@@ -244,4 +244,4 @@ let showMany (tickets: Ticket list) : unit =
     | null  -> dialog.ShowDialog()       |> ignore
     | owner -> dialog.ShowDialog(owner)  |> ignore
 
-let show (ticket: Ticket) : unit = showMany [ ticket ]
+let show (ticket: TicketDto) : unit = showMany [ ticket ]
