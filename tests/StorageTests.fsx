@@ -1,4 +1,7 @@
 #load "../src/Domain/Entities/Ticket.fs"
+#load "../src/Domain/Types.fs"
+#load "../src/Application/Services/Implementations/SeatLayout.fs"
+#load "../src/Application/Services/Implementations/TicketFactory.fs"
 #load "../src/Infrastructure/Storage/CsvTicketStorage.fs"
 #load "../src/Repositories/Interfaces/ITicketRepository.fs"
 #load "../src/Repositories/Implementations/TicketRepository.fs"
@@ -23,7 +26,7 @@ let ticket bookingId seatId =
 // 1) Create saves each ticket to the file and gives it a unique id
 let repo = TicketRepository(tempPath) :> ITicketRepository
 let created = [ ticket "B1" "SE001"; ticket "B1" "SE002"; ticket "B2" "SE010" ] |> List.map repo.Create
-check "ids are filled" (created |> List.forall (fun t -> t.TicketId.StartsWith "T-"))
+check "ids are filled" (created |> List.forall (fun t -> t.TicketId.StartsWith "TKT-"))
 check "ids are unique" (created |> List.map (fun t -> t.TicketId) |> List.distinct |> List.length = 3)
 check "file has header + 3 lines" (File.ReadAllLines tempPath = Array.append [| CsvTicketStorage.Header |] (File.ReadAllLines tempPath |> Array.skip 1) && (File.ReadAllLines tempPath).Length = 4)
 

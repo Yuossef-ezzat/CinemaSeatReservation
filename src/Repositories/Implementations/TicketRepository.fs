@@ -9,9 +9,11 @@ open CinemaSeatReservation.Infrastructure.Storage
 type TicketRepository(filePath: string) =
     let tickets = ResizeArray<Ticket>(CsvTicketStorage.loadTickets filePath)
 
-    let rec newTicketId () =
-        let id = "T-" + Guid.NewGuid().ToString("N").Substring(0, 8)
-        if tickets |> Seq.exists (fun ticket -> ticket.TicketId = id) then newTicketId () else id
+    let newTicketId () =
+        TicketFactory.generateTicketId (
+            tickets
+            |> Seq.map (fun ticket -> ticket.TicketId)
+            |> Set.ofSeq)
 
     new() = TicketRepository(CsvTicketStorage.DefaultPath)
 

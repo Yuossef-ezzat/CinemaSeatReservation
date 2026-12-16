@@ -49,12 +49,12 @@ type MainForm(
     let ticketRepository =
         { new ITicketRepository with
             member _.Create(ticket) =
-                let rec freshId () =
-                    let c = "TKT-" + Guid.NewGuid().ToString("N").Substring(0,12).ToUpperInvariant()
-                    if Set.contains c existingIds ||
-                       issuedServiceTickets |> Seq.exists (fun t -> t.TicketId = c)
-                    then freshId () else c
-                let saved = { ticket with TicketId = freshId () }
+                let issuedIds =
+                    issuedServiceTickets
+                    |> Seq.map (fun t -> t.TicketId)
+                    |> Set.ofSeq
+                let knownIds = Set.union existingIds issuedIds
+                let saved = { ticket with TicketId = TicketFactory.generateTicketId knownIds }
                 issuedServiceTickets.Add saved
                 saved
             member _.GetById id =
