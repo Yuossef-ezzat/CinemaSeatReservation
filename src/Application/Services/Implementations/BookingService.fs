@@ -10,6 +10,30 @@ type BookingService(
     ticketStorage: ITicketStorage,
     bookingStorage: IBookingStorage
 ) =
+    member _.Cancel(cinema: Map<string, SeatGrid>, booking: CinemaSeatReservation.Domain.Entities.Booking) : Result<unit, string> =
+        let bookingTickets =
+            ticketStorage.Load ()
+            |> List.filter (fun ticket -> ticket.BookingId = booking.Id)
+        let ticketIds = bookingTickets |> List.map (fun ticket -> ticket.TicketId) |> Set.ofList
+
+        match ticketStorage.Delete ticketIds with
+        | Error err -> Error err
+        | Ok () ->
+            match bookingStorage.Delete booking.Id with
+            | Error err ->
+                match ticketStorage.Save bookingTickets with
+                | Ok () -> Error err
+                | Error restoreErr ->
+                    Error $"{err} Tickets could not be restored: {restoreErr}"
+            | Ok () ->
+                for ticket in bookingTickets do
+                    match Map.tryFind ticket.ShowtimeId cinema with
+                    | Some grid when ticket.Row >= 0 && ticket.Row < Array2D.length1 grid
+                                  && ticket.Col >= 0 && ticket.Col < Array2D.length2 grid ->
+                        Booking.releaseSeat grid ticket.Row ticket.Col
+                    | _ -> ()
+                Ok ()
+
     member _.Book(cinema: Map<string, SeatGrid>, requests: MultiSeatBookingRequest) : Result<TicketDto list, string> =
         match requests with
         | [] -> Error "Select at least one seat."
