@@ -737,12 +737,109 @@ type MainForm(
         dialog.Controls.Add hdr
         dialog.ShowDialog(this) |> ignore
 
+    let makeIconBadge (glyph: string) (tileBg: Color) (glyphColor: Color) =
+        let tile =
+            new Panel(Size = Size(46, 46), BackColor = tileBg)
+        tile.Paint.Add(fun e ->
+            e.Graphics.SmoothingMode <- SmoothingMode.AntiAlias
+            use pen = new Pen(glyphColor, 2.0f)
+            e.Graphics.DrawEllipse(pen, Rectangle(4, 4, tile.Width - 9, tile.Height - 9)))
+        let lbl =
+            new Label(
+                Text      = glyph,
+                Dock      = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font      = new Font("Segoe UI", 15.0f, FontStyle.Bold),
+                ForeColor = glyphColor,
+                BackColor = Color.Transparent
+            )
+        tile.Controls.Add lbl
+        tile :> Control
+
+    let makeMessageBody (dialog: Form) (message: string) (icon: Control) =
+        let pale = Color.FromArgb(246, 248, 252)
+        let body = new Panel(Dock = DockStyle.Fill, BackColor = pale, Padding = Padding(22, 20, 22, 20))
+        let msg =
+            new Label(
+                Text      = message,
+                Location  = Point(84, 16),
+                Size      = Size(dialog.ClientSize.Width - 130, 100),
+                Anchor    = (AnchorStyles.Left ||| AnchorStyles.Right ||| AnchorStyles.Top),
+                Font      = new Font("Segoe UI", 10.5f),
+                ForeColor = darkFg
+            )
+        body.Controls.AddRange([| icon; msg :> Control |])
+        body
+
+    let showNoticeDialog windowTitle headerTitle headerSubtitle message isError =
+        use dialog = makeStyledDialog windowTitle 580 320
+        dialog.FormBorderStyle <- FormBorderStyle.FixedDialog
+        dialog.MaximizeBox <- false
+        let hdr    = makeDialogHeader dialog headerTitle headerSubtitle
+        let footer = makeDialogFooter dialog "CLOSE"
+        let icon =
+            if isError then
+                makeIconBadge "!" (Color.FromArgb(254, 242, 242)) (Color.FromArgb(185, 28, 28))
+            else
+                makeIconBadge "✓" (Color.FromArgb(236, 253, 245)) (Color.FromArgb(5, 150, 105))
+        let body = makeMessageBody dialog message icon
+        dialog.Controls.Add body
+        dialog.Controls.Add footer
+        dialog.Controls.Add hdr
+        dialog.ShowDialog(this) |> ignore
+
+    let showConfirmDialog windowTitle headerTitle headerSubtitle confirmText =
+        use dialog = makeStyledDialog windowTitle 560 210
+        dialog.FormBorderStyle <- FormBorderStyle.FixedDialog
+        dialog.MaximizeBox <- false
+        let hdr = makeDialogHeader dialog headerTitle headerSubtitle
+        let footer = new Panel(Dock = DockStyle.Bottom, Height = 64, BackColor = cardBg)
+        let hairline =
+            new Panel(Dock = DockStyle.Top, Height = 1, BackColor = Color.FromArgb(226, 232, 240))
+        let btnNo =
+            new Button(
+                Text      = "NO",
+                Size      = Size(120, 40),
+                Anchor    = (AnchorStyles.Right ||| AnchorStyles.Top),
+                BackColor = Color.FromArgb(241, 245, 249),
+                ForeColor = darkFg,
+                FlatStyle = FlatStyle.Flat,
+                Font      = new Font("Segoe UI", 9.0f, FontStyle.Bold),
+                Cursor    = Cursors.Hand,
+                DialogResult = DialogResult.No
+            )
+        btnNo.FlatAppearance.BorderSize         <- 0
+        btnNo.FlatAppearance.MouseOverBackColor <- Color.FromArgb(226, 232, 240)
+        let btnYes =
+            new Button(
+                Text      = confirmText,
+                Size      = Size(140, 40),
+                Anchor    = (AnchorStyles.Right ||| AnchorStyles.Top),
+                BackColor = Color.FromArgb(185, 28, 28),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Font      = new Font("Segoe UI", 9.0f, FontStyle.Bold),
+                Cursor    = Cursors.Hand,
+                DialogResult = DialogResult.Yes
+            )
+        btnYes.FlatAppearance.BorderSize         <- 0
+        btnYes.FlatAppearance.MouseOverBackColor <- Color.FromArgb(153, 27, 27)
+        footer.Controls.AddRange([| hairline :> Control; btnNo :> Control; btnYes :> Control |])
+        footer.Resize.Add(fun _ ->
+            btnYes.Location <- Point(footer.ClientSize.Width - 154, 12)
+            btnNo.Location  <- Point(footer.ClientSize.Width - 286, 12))
+        dialog.CancelButton <- btnNo
+        dialog.Controls.Add footer
+        dialog.Controls.Add hdr
+        dialog.ShowDialog(this) = DialogResult.Yes
+
     // ── Customer info dialog ───────────────────────────────────
     let showCustomerInfo () =
         let email = bookingPanel.CustomerEmail
         if String.IsNullOrWhiteSpace email then
             bookingPanel.FocusCustomerInfo()
-            MessageBox.Show(this, "Enter the customer's email in the booking panel first.", "Customer details") |> ignore
+            showNoticeDialog "Customer details" "CUSTOMER DETAILS" "Email required"
+                "Enter the customer's email in the booking panel first." false
         else
             let (name, customerId, subtitle) =
                 match customerService.FindByEmail email with
@@ -769,13 +866,15 @@ type MainForm(
     let findCustomerForHistory () =
         let email = bookingPanel.CustomerEmail
         if String.IsNullOrWhiteSpace email then
-            MessageBox.Show(this, "Enter your email in the booking panel first.", "Email required") |> ignore
+            showNoticeDialog "Email required" "EMAIL REQUIRED" "Customer details"
+                "Enter your email in the booking panel first." false
             None
         else
             match customerService.FindByEmail email with
             | Some c -> Some c
             | None ->
-                MessageBox.Show(this, "No customer was found for that email.", "Customer not found") |> ignore
+                showNoticeDialog "Customer not found" "CUSTOMER NOT FOUND" "No match"
+                    "No customer was found for that email." true
                 None
 
     let cancelBooking (booking: CinemaSeatReservation.Domain.Entities.Booking) =
@@ -859,22 +958,20 @@ type MainForm(
                                 )
                             cancelButton.FlatAppearance.BorderSize <- 0
                             cancelButton.Click.Add(fun _ ->
-                                let answer =
-                                    MessageBox.Show(
-                                        this,
-                                        $"Cancel booking {b.Id} and release its seats?",
-                                        "Cancel booking",
-                                        MessageBoxButtons.YesNo,
-                                        MessageBoxIcon.Warning
-                                    )
-                                if answer = DialogResult.Yes then
+                                if showConfirmDialog
+                                       "Cancel booking"
+                                       "CANCEL BOOKING"
+                                       "This action cannot be undone."
+                                       "CANCEL BOOKING" then
                                     match cancelBooking b with
                                     | Error err ->
-                                        MessageBox.Show(this, err, "Cancellation failed") |> ignore
+                                        showNoticeDialog "Cancellation failed" "CANCELLATION FAILED" "Something went wrong."
+                                            err true
                                     | Ok () ->
-                                        let dialog = card.FindForm()
-                                        if not (isNull dialog) then dialog.Close()
-                                        MessageBox.Show(this, "The booking was cancelled and its seats are available again.", "Booking cancelled") |> ignore
+                                        let parent = card.FindForm()
+                                        if not (isNull parent) then parent.Close()
+                                        showNoticeDialog "Booking cancelled" "BOOKING CANCELLED" "Done."
+                                            "The booking was cancelled and its seats are available again." false
                                         showCustomerBookings ())
                             card.Controls.Add cancelButton
                             card
